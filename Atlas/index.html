@@ -1,0 +1,2120 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Koinot 3D Atlas</title>
+    <style>
+      body {
+        margin: 0;
+        overflow: hidden;
+        background: #000;
+        color: #fff;
+        font-family: "Segoe UI", sans-serif;
+        user-select: none;
+      }
+      .ui {
+        position: absolute;
+        top: 15px;
+        left: 15px;
+        background: rgba(10, 14, 24, 0.85);
+        padding: 15px;
+        border-radius: 10px;
+        border: 1px solid #2a3550;
+        pointer-events: none;
+      }
+      .ui h2 {
+        margin: 0 0 6px 0;
+        font-size: 17px;
+        color: #4da6ff;
+      }
+      .ui p {
+        margin: 4px 0;
+        font-size: 12px;
+        color: #9ab;
+      }
+      .search {
+        position: absolute;
+        top: 15px;
+        right: 15px;
+        width: 250px;
+        z-index: 20;
+      }
+      .search input {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 10px;
+        border-radius: 8px;
+        border: 1px solid #3a4a70;
+        background: #0c101c;
+        color: #fff;
+        outline: none;
+      }
+      .res {
+        background: #0c101c;
+        border-radius: 8px;
+        margin-top: 4px;
+        max-height: 200px;
+        overflow-y: auto;
+      }
+      .res div {
+        padding: 8px 12px;
+        cursor: pointer;
+        font-size: 13px;
+        border-bottom: 1px solid #1c2233;
+      }
+      .res div:hover {
+        background: #1e2a45;
+      }
+      .card {
+        position: absolute;
+        bottom: 20px;
+        right: 20px;
+        background: rgba(12, 16, 28, 0.92);
+        padding: 18px;
+        border-radius: 12px;
+        border: 1px solid #3d4866;
+        width: 270px;
+        display: none;
+      }
+      .card h3 {
+        margin: 0 0 10px 0;
+        color: #ffcc00;
+      }
+      .stat {
+        display: flex;
+        justify-content: space-between;
+        margin: 5px 0;
+        font-size: 13px;
+        border-bottom: 1px solid #222;
+        padding-bottom: 3px;
+      }
+    </style>
+    <script>
+      function addLib(u) {
+        document.write("<scr" + 'ipt src="https://' + u + '"></scr' + "ipt>");
+      }
+      addLib("cdn.jsdelivr.net/npm/" + "three@0.128.0/build/three.min.js");
+      addLib(
+        "cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js",
+      );
+    </script>
+  </head>
+  <body>
+    <div class="ui">
+      <h2>KOINOT 3D ATLAS</h2>
+      <p>🖱️ Левая кнопка: Вращать 3D-камеру</p>
+      <p>🔍 Колёсико: Приблизить / Отдалить</p>
+      <p>🚀 Поиск справа: Перелёт к объекту</p>
+      <div
+        style="
+          margin-top: 12px;
+          padding-top: 10px;
+          border-top: 1px solid rgba(255, 255, 255, 0.15);
+          pointer-events: auto;
+        "
+      >
+        <div
+          style="
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 6px;
+            font-size: 13px;
+          "
+        >
+          <span
+            >Скорость времени:
+            <b id="timeVal" style="color: #38bdf8">1.0x</b></span
+          >
+          <button
+            id="pauseBtn"
+            style="
+              background: rgba(56, 189, 248, 0.2);
+              border: 1px solid #38bdf8;
+              color: #fff;
+              border-radius: 6px;
+              padding: 2px 8px;
+              cursor: pointer;
+              font-size: 12px;
+            "
+          >
+            Пауза
+          </button>
+        </div>
+        <input
+          id="timeSlider"
+          type="range"
+          min="0"
+          max="20"
+          step="0.1"
+          value="1"
+          style="width: 100%; cursor: pointer; accent-color: #38bdf8"
+        />
+      </div>
+    </div>
+    <div class="search">
+      <input
+        type="text"
+        id="sIn"
+        placeholder="🔍 Найти в 3D..."
+        autocomplete="off"
+      />
+      <div class="res" id="sRes"></div>
+    </div>
+    <div class="card" id="card">
+      <h3 id="cName">-</h3>
+      <div class="stat"><span>Тип:</span><span id="cType">-</span></div>
+      <div class="stat"><span>Масса:</span><span id="cMass">-</span></div>
+      <div class="stat"><span>Температура:</span><span id="cTemp">-</span></div>
+      <div class="stat"><span>Расстояние:</span><span id="cDist">-</span></div>
+    </div>
+
+    <script>
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(
+        60,
+        window.innerWidth / window.innerHeight,
+        0.1,
+        2000000000,
+      );
+      const renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        logarithmicDepthBuffer: true,
+      });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      document.body.appendChild(renderer.domElement);
+      let timeScale = 1.0;
+      let savedSpeed = 1.0;
+      const timeSlider = document.getElementById("timeSlider");
+      const timeVal = document.getElementById("timeVal");
+      const pauseBtn = document.getElementById("pauseBtn");
+
+      timeSlider.addEventListener("input", (e) => {
+        timeScale = parseFloat(e.target.value);
+        timeVal.textContent = timeScale.toFixed(1) + "x";
+        pauseBtn.textContent = timeScale === 0 ? "Пуск" : "Пауза";
+      });
+
+      pauseBtn.addEventListener("click", () => {
+        if (timeScale > 0) {
+          savedSpeed = timeScale;
+          timeScale = 0;
+          timeSlider.value = 0;
+          timeVal.textContent = "0.0x";
+          pauseBtn.textContent = "Пуск";
+        } else {
+          timeScale = savedSpeed || 1.0;
+          timeSlider.value = timeScale;
+          timeVal.textContent = timeScale.toFixed(1) + "x";
+          pauseBtn.textContent = "Пауза";
+        }
+      });
+
+      const controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      camera.position.set(0, 20, 60);
+
+      // 3D Звёздное небо вокруг
+      const starGeo = new THREE.BufferGeometry();
+      const starVerts = [];
+      for (let i = 0; i < 60000; i++) {
+        starVerts.push(
+          (Math.random() - 0.5) * 500000000,
+          (Math.random() - 0.5) * 500000000,
+          (Math.random() - 0.5) * 500000000,
+        );
+      }
+      starGeo.setAttribute(
+        "position",
+        new THREE.Float32BufferAttribute(starVerts, 3),
+      );
+      scene.add(
+        new THREE.Points(
+          starGeo,
+          new THREE.PointsMaterial({ color: 0xffffff, size: 2200 }),
+        ),
+      );
+
+      // Генератор 3D-текстуры плазмы
+      function make3DTex(c1, c2) {
+        const c = document.createElement("canvas");
+        c.width = 256;
+        c.height = 128;
+        const x = c.getContext("2d");
+        x.fillStyle = c1;
+        x.fillRect(0, 0, 256, 128);
+        for (let i = 0; i < 200; i++) {
+          x.beginPath();
+          x.arc(
+            Math.random() * 256,
+            Math.random() * 128,
+            Math.random() * 10 + 2,
+            0,
+            Math.PI * 2,
+          );
+          x.fillStyle = c2;
+          x.globalAlpha = 0.25;
+          x.fill();
+        }
+        return new THREE.CanvasTexture(c);
+      }
+      function makeGlow(col, size) {
+        const c = document.createElement("canvas");
+        c.width = 128;
+        c.height = 128;
+        const x = c.getContext("2d");
+        const g = x.createRadialGradient(64, 64, 6, 64, 64, 64);
+        g.addColorStop(0, "#ffffff");
+        g.addColorStop(0.25, col);
+        g.addColorStop(1, "rgba(0,0,0,0)");
+        x.fillStyle = g;
+        x.fillRect(0, 0, 128, 128);
+        const sp = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: new THREE.CanvasTexture(c),
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        sp.scale.set(size, size, 1);
+        return sp;
+      }
+      const lensTarget = new THREE.WebGLRenderTarget(
+        window.innerWidth,
+        window.innerHeight,
+      );
+
+      function makeGravityLens(radius) {
+        const geo = new THREE.PlaneGeometry(radius * 3, radius * 3);
+        const mat = new THREE.ShaderMaterial({
+          transparent: true,
+          depthWrite: false,
+          uniforms: {
+            tBackground: { value: lensTarget.texture },
+            uResolution: {
+              value: new THREE.Vector2(window.innerWidth, window.innerHeight),
+            },
+          },
+          vertexShader: `
+      varying vec2 vUv;
+      varying vec4 vClipPos;
+      void main() {
+        vUv = uv;
+        vClipPos = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        gl_Position = vClipPos;
+      }
+    `,
+          fragmentShader: `
+      uniform sampler2D tBackground;
+      uniform vec2 uResolution;
+      varying vec2 vUv;
+      varying vec4 vClipPos;
+
+      void main() {
+        vec2 ndc = vClipPos.xy / vClipPos.w;
+        vec2 screenUv = ndc * 0.5 + 0.5;
+        vec2 center = vUv - 0.5;
+        float dist = length(center);
+
+        if (dist > 0.5) discard;
+
+        float bhRadius = 0.085;
+        if (dist < bhRadius) {
+          gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+          return;
+        }
+
+        float bend = (bhRadius * bhRadius) / (dist * dist + 0.002);
+        vec2 dir = normalize(center);
+        vec2 distortedUv = screenUv - dir * bend * 0.065;
+
+        vec4 bg = texture2D(tBackground, clamp(distortedUv, 0.001, 0.999));
+
+        float ring = smoothstep(bhRadius + 0.035, bhRadius, dist) * 0.0;
+        vec3 photonRing = vec3(1.0, 0.85, 0.55) * ring;
+
+        float alpha = smoothstep(0.5, 0.35, dist);
+        gl_FragColor = vec4(bg.rgb + photonRing, alpha);
+      }
+    `,
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.userData.isGravityLens = true;
+        return mesh;
+      }
+      function makePlanetTex(c1, c2, isGas) {
+        const c = document.createElement("canvas");
+        c.width = 256;
+        c.height = 128;
+        const x = c.getContext("2d");
+        x.fillStyle = c1;
+        x.fillRect(0, 0, 256, 128);
+        if (isGas) {
+          for (let i = 0; i < 18; i++) {
+            x.fillStyle = c2;
+            x.globalAlpha = 0.25;
+            x.fillRect(0, Math.random() * 128, 256, Math.random() * 10 + 2);
+          }
+        } else {
+          for (let i = 0; i < 35; i++) {
+            x.beginPath();
+            x.arc(
+              Math.random() * 256,
+              Math.random() * 128,
+              Math.random() * 22 + 6,
+              0,
+              Math.PI * 2,
+            );
+            x.fillStyle = c2;
+            x.globalAlpha = 0.55;
+            x.fill();
+          }
+        }
+        return new THREE.CanvasTexture(c);
+      }
+      const objects = [
+        {
+          name: "M31* (центр Андромеды)",
+          pos: new Array(-28000, 4000, -24000),
+          r: 680,
+          c1: "#d8b4ff",
+          c2: "#7c3aed",
+          isM31: true,
+          type: "Сверхмассивная чёрная дыра",
+          mass: "~100–140 млн Солнц",
+          temp: "млн K (рентгеновское ядро P2)",
+          dist: "~2.5 млн св. лет",
+        },
+        {
+          name: "Стрелец A*",
+          pos: new Array(22000, -1500, -18000),
+          r: 500,
+
+          c1: "#ffaa33",
+          c2: "#ff5500",
+          isSgrA: true,
+          type: "Сверхмассивная чёрная дыра",
+          mass: "~4.3 млн Солнц",
+          temp: "млрд K (аккреционный диск)",
+          dist: "~26 996 св. лет",
+          planets: new Array(
+            {
+              name: "S2 (S0-2)",
+              dist: 820,
+              r: 45,
+              spd: 0.014,
+              isStar: true,
+              c1: "#99ccff",
+              c2: "#3377ff",
+              type: "Звезда класса B0-2 V (у Стрельца A*)",
+              mass: "~14 Солнц",
+              temp: "~30 000 K",
+              realDist: "120 а.е. в перицентре (период 16.05 года)",
+            },
+            {
+              name: "S4716",
+              dist: 620,
+              r: 28,
+              spd: 0.056,
+              isStar: true,
+              c1: "#cceeff",
+              c2: "#55aaff",
+              type: "Звезда S-кластера (у Стрельца A*)",
+              mass: "~4 Солнца",
+              temp: "~12 000 K",
+              realDist: "100 а.е. в перицентре (период 4 года, 8 000 км/с)",
+            },
+          ),
+        },
+
+        {
+          name: "Солнце",
+          pos: new Array(0, 0, 0),
+          r: 10,
+          glow: 5,
+          c1: "#ffaa00",
+          c2: "#ff4400",
+          type: "Жёлтый карлик",
+          mass: "1 Солнце",
+          temp: "5 778 K",
+          dist: "0 св. лет",
+          planets: new Array(
+            {
+              name: "Меркурий",
+              dist: 16,
+              r: 0.4,
+              spd: 0.025,
+              c1: "#a5a5a5",
+              c2: "#555555",
+              type: "Планета (земная группа)",
+              mass: "0.055 Земных",
+              temp: "440 K",
+              realDist: "58 млн км от Солнца",
+            },
+            {
+              name: "Венера",
+              dist: 22,
+              r: 0.7,
+              spd: 0.018,
+              c1: "#e3bb76",
+              c2: "#b88a44",
+              type: "Планета (земная группа)",
+              mass: "0.815 Земных",
+              temp: "737 K",
+              realDist: "108 млн км от Солнца",
+            },
+            {
+              name: "Земля",
+              dist: 30,
+              r: 0.75,
+              spd: 0.015,
+              c1: "#2b82c9",
+              c2: "#2e8b57",
+              type: "Планета (обитаемая)",
+              mass: "1 Земля",
+              temp: "288 K",
+              realDist: "150 млн км от Солнца",
+            },
+            {
+              name: "Марс",
+              dist: 38,
+              r: 0.5,
+              spd: 0.012,
+              c1: "#e27b58",
+              c2: "#8c3b2b",
+              type: "Планета (земная группа)",
+              mass: "0.107 Земных",
+              temp: "210 K",
+              realDist: "228 млн км от Солнца",
+            },
+            {
+              name: "Юпитер",
+              dist: 55,
+              r: 2.2,
+              spd: 0.007,
+              c1: "#d39c7e",
+              c2: "#8b5a2b",
+              type: "Газовый гигант",
+              mass: "315-320 Земных",
+              temp: "165 K",
+              realDist: "778 млн км от Солнца",
+            },
+            {
+              name: "Сатурн",
+              dist: 75,
+              r: 1.8,
+              spd: 0.005,
+              c1: "#ead6b8",
+              c2: "#b09668",
+              ring: true,
+              type: "Газовый гигант с кольцами",
+              mass: "90-95 Земных",
+              temp: "134 K",
+              realDist: "1.43 млрд км от Солнца",
+            },
+            {
+              name: "Уран",
+              dist: 92,
+              r: 1.1,
+              spd: 0.0035,
+              c1: "#b5e3e3",
+              c2: "#66b2b2",
+              type: "Ледяной гигант",
+              mass: "14-18 Земных",
+              temp: "76 K",
+              realDist: "2.87 млрд км от Солнца",
+            },
+            {
+              name: "Нептун",
+              dist: 108,
+              r: 1.1,
+              spd: 0.0028,
+              c1: "#4b70dd",
+              c2: "#1e3a8a",
+              type: "Ледяной гигант",
+              mass: "16-20 Земных",
+              temp: "72 K",
+              realDist: "4.50 млрд км от Солнца",
+            },
+          ),
+        },
+        {
+          name: "Вега",
+          pos: new Array(1400, -400, 900),
+          r: 24,
+          glow: 10,
+          c1: "#cce6ff",
+          c2: "#3388ff",
+          type: "Белая звезда (главная последовательность)",
+          mass: "2.15 Солнц",
+          temp: "9 602 K",
+          dist: "25 св. лет",
+        },
+        {
+          name: "Ригель",
+          pos: new Array(8500, -1800, -6500),
+          r: 800,
+          glow: 12,
+          c1: "#99ccff",
+          c2: "#1a66ff",
+          type: "Голубой сверхгигант",
+          mass: "21 Солнце",
+          temp: "12 100 K",
+          dist: "860 св. лет",
+        },
+        {
+          name: "Денеб",
+          pos: new Array(-11000, 3200, -9500),
+          r: 1100,
+          glow: 12,
+          c1: "#e6f5ff",
+          c2: "#4da6ff",
+          type: "Бело-голубой сверхгигант",
+          mass: "25 Солнц",
+          temp: "8 525 K",
+          dist: "2 615 св. лет",
+        },
+        {
+          name: "Проксима Центавра",
+          pos: new Array(-350, -100, 250),
+          r: 2.4,
+          glow: 4,
+          c1: "#ff4433",
+          c2: "#880000",
+          type: "Красный карлик",
+          mass: "0.12 Солнц",
+          temp: "3 042 K",
+          dist: "4.24 св. лет",
+          planets: new Array(
+            {
+              name: "Проксима d",
+              dist: 4,
+              r: 0.25,
+              spd: 0.035,
+              c1: "#998877",
+              c2: "#554433",
+              type: "Экзопланета (земная группа)",
+              mass: "0.26 Земных",
+              temp: "360 K",
+              realDist: "4.2 млн км от Проксимы",
+            },
+            {
+              name: "Проксима b",
+              dist: 7,
+              r: 0.45,
+              spd: 0.022,
+              c1: "#b85d3b",
+              c2: "#4a777a",
+              type: "Экзопланета (суперземля)",
+              mass: "1.07 Земных",
+              temp: "234 K",
+              realDist: "7.5 млн км от Проксимы",
+            },
+            {
+              name: "Проксима c (кандидат)",
+              dist: 16,
+              r: 0.85,
+              spd: 0.008,
+              ring: true,
+              ringColor: 0x4da6ff,
+              c1: "#5e7fa3",
+              c2: "#2c4159",
+              type: "Кандидат (мини-нептун)",
+              mass: "~5.2 Земных",
+              temp: "39 K",
+              realDist: "~239 млн км от Проксимы",
+            },
+          ),
+        },
+        {
+          name: "Kepler-90 (KOI-351)",
+          pos: new Array(5400, 2100, 4800),
+          r: 12,
+          glow: 8.5,
+          c1: "#fff5cc",
+          c2: "#ffcf66",
+          type: "Жёлто-белый карлик главной последовательности (F9V / G0V)",
+          mass: "1.20 Солнца",
+          temp: "6 080 K",
+          dist: "~2 790 св. лет",
+          planets: new Array(
+            {
+              name: "Kepler-90 b",
+              dist: 24,
+              r: 0.45,
+              spd: 0.048,
+              c1: "#b87a56",
+              c2: "#5c331c",
+              type: "Горячая суперземля",
+              mass: "~2.3 Земных",
+              temp: "1 056 K",
+              realDist: "0.074 а.е. (год = 7.0 дней)",
+            },
+            {
+              name: "Kepler-90 c",
+              dist: 31,
+              r: 0.42,
+              spd: 0.039,
+              c1: "#c9966b",
+              c2: "#6e4726",
+              type: "Горячая суперземля",
+              mass: "~1.8 Земных",
+              temp: "981 K",
+              realDist: "0.089 а.е. (год = 8.7 дня)",
+            },
+            {
+              name: "Kepler-90 i",
+              dist: 40,
+              r: 0.46,
+              spd: 0.024,
+              c1: "#d97848",
+              c2: "#732d0e",
+              type: "Раскалённая суперземля (открыта ИИ Google)",
+              mass: "~2.3 Земных",
+              temp: "709 K",
+              realDist: "0.107–0.12 а.е. (год = 14.4 дня)",
+            },
+            {
+              name: "Kepler-90 d",
+              dist: 56,
+              r: 0.95,
+              spd: 0.011,
+              c1: "#7fa8c9",
+              c2: "#3b5e7a",
+              type: "Мини-нептун",
+              mass: "~8.5 Земных",
+              temp: "518 K",
+              realDist: "0.32 а.е. (год = 59.7 дня)",
+            },
+            {
+              name: "Kepler-90 e",
+              dist: 72,
+              r: 0.9,
+              spd: 0.0075,
+              c1: "#6ba392",
+              c2: "#264d42",
+              type: "Мини-нептун",
+              mass: "~7.5 Земных",
+              temp: "448 K",
+              realDist: "0.42 а.е. (год = 91.9 дня)",
+            },
+            {
+              name: "Kepler-90 f",
+              dist: 88,
+              r: 0.96,
+              spd: 0.0055,
+              c1: "#588bae",
+              c2: "#23465e",
+              type: "Мини-нептун",
+              mass: "~8.6 Земных",
+              temp: "395 K",
+              realDist: "0.48 а.е. (год = 124.9 дня)",
+            },
+            {
+              name: "Kepler-90 g",
+              dist: 114,
+              r: 2.1,
+              spd: 0.0033,
+              c1: "#d6b88d",
+              c2: "#8c6b3f",
+              type: "Сверхлёгкий газовый гигант",
+              mass: "~15 Земных",
+              temp: "340 K",
+              realDist: "0.71 а.е. (год = 210.6 дня)",
+            },
+            {
+              name: "Kepler-90 h",
+              dist: 148,
+              r: 2.6,
+              spd: 0.0021,
+              c1: "#e0c285",
+              c2: "#997333",
+              type: "Газовый гигант (аналог Юпитера)",
+              mass: "~203 Земных (0.64 Юпитера)",
+              temp: "292 K",
+              realDist: "1.01 а.е. (год = 331.6 дня)",
+            },
+          ),
+        },
+        {
+          name: "51 Пегаса (Helvetios)",
+          pos: new Array(2900, 1450, 2100),
+          r: 11.5,
+          glow: 5.25,
+          c1: "#fff2a6",
+          c2: "#f5b82e",
+          type: "Жёлтый карлик (G2IV-V)",
+          mass: "1.09 Солнца",
+          temp: "5 768 K",
+          dist: "50.6 св. года",
+          planets: new Array({
+            name: "51 Пегаса b (Димидий)",
+            dist: 18,
+            r: 1.4,
+            spd: 0.042,
+            c1: "#ffe066",
+            c2: "#cc8800",
+            type: "Горячий юпитер / газовый гигант",
+            mass: "0.61 Юпитера (194 Земных)",
+            temp: "1 250 K",
+            realDist: "0.052 а.е. (год = 4.23 дня)",
+          }),
+        },
+        {
+          name: "WASP-12",
+          pos: new Array(-4600, 2800, 3900),
+          r: 16.6,
+          glow: 9.5,
+          c1: "#fff6cc",
+          c2: "#ffcf66",
+          type: "Жёлто-белый карлик (F-типа)",
+          mass: "1.35 Солнца",
+          temp: "6 300 K",
+          dist: "~1 347 св. лет",
+          planets: new Array({
+            name: "WASP-12 b (поглощаемая планета)",
+            dist: 23,
+            r: 2.1,
+            spd: 0.055,
+            c1: "#3d120a",
+            c2: "#140402",
+            type: "Ультрагорячий юпитер (поглощается звездой)",
+            mass: "1.47 Юпитера (467 Земных)",
+            temp: "2 570 K",
+            realDist: "0.023 а.е. (год = 1.09 дня)",
+          }),
+        },
+        {
+          name: "R136a2 (Туманность Тарантул, БМО)",
+          pos: new Array(-28400, -20600, 24400),
+          r: 300,
+          glow: 14,
+          c1: "#3385ff",
+          c2: "#002288",
+          type: "Звезда Вольфа — Райе (WN5h)",
+          mass: "~195 Солнц",
+          temp: "47 000 K",
+          dist: "~163 000 св. лет",
+        },
+        {
+          name: "R136a3 (Туманность Тарантул, БМО)",
+          pos: new Array(-27600, -21400, 23600),
+          r: 280,
+          glow: 14,
+          c1: "#3d8bff",
+          c2: "#002899",
+          type: "Звезда Вольфа — Райе (WN5h)",
+          mass: "~184 Солнц",
+          temp: "50 000 K",
+          dist: "~163 000 св. лет",
+        },
+        {
+          name: "R136a4 (Туманность Тарантул, БМО)",
+          pos: new Array(-28800, -21500, 23400),
+          r: 180.4,
+          glow: 12,
+          c1: "#4d94ff",
+          c2: "#0033aa",
+          type: "Голубой сверхгигант главной последовательности (O3 V)",
+          mass: "~108 Солнц",
+          temp: "50 000 K",
+          dist: "~163 000 св. лет",
+        },
+        {
+          name: "R136a5 (Туманность Тарантул, БМО)",
+          pos: new Array(-27200, -20500, 24600),
+          r: 200.9,
+          glow: 12.5,
+          c1: "#4790ff",
+          c2: "#002e9e",
+          type: "Голубой сверхгигант (O2 I)",
+          mass: "~116 Солнц",
+          temp: "48 000 K",
+          dist: "~163 000 св. лет",
+        },
+        {
+          name: "Стивенсон 2-18",
+          pos: new Array(-15000, 2500, 12000),
+          r: 21500,
+          glow: 7,
+          c1: "#ff3300",
+          c2: "#770000",
+          type: "Красный гипергигант",
+          mass: "30-50 Солнц",
+          temp: "3 200 K",
+          dist: "19 570 св. лет",
+        },
+        {
+          name: "VY Большого Пса (VY Canis Majoris)",
+          pos: new Array(-7500, -3200, 6800),
+          r: 15000,
+          glow: 5.5,
+          c1: "#ff5522",
+          c2: "#7a1400",
+          type: "Красный гипергигант",
+          mass: "~22-28 Солнц",
+          temp: "3 490 K",
+          dist: "~3 900 св. лет",
+        },
+        {
+          name: "UY Щита (UY Scuti)",
+          pos: new Array(9200, 2800, -8400),
+          r: 17500,
+          glow: 5.5,
+          c1: "#ff4411",
+          c2: "#6b0e00",
+          type: "Красный сверхгигант / гипергигант",
+          mass: "~32-38 Солнц",
+          temp: "3 365 K",
+          dist: "~5 900 св. лет",
+        },
+        {
+          name: "Сириус A",
+          pos: [800, 150, -600],
+          r: 17,
+          glow: 10,
+          c1: "#cce6ff",
+          c2: "#3399ff",
+          type: "Белая звезда",
+          mass: "2.15 Солнц",
+          temp: "9 940 K",
+          dist: "8.6 св. лет",
+        },
+        {
+          name: "Бетельгейзе",
+          pos: [-4000, 600, -5000],
+          r: 7500,
+          glow: 7,
+          c1: "#e63900",
+          c2: "#660000",
+          type: "Красный сверхгигант",
+          mass: "18-24 Солнц",
+          temp: "3 500 K",
+          dist: "548 св. лет",
+        },
+        {
+          name: "HD 100546 (KR Мухи)",
+          pos: new Array(3200, -2400, 2900),
+          r: 18.5,
+          glow: 10,
+          ring: true,
+          ringColor: 0x7dd3fc,
+          c1: "#cceeff",
+          c2: "#4da6ff",
+          type: "Бело-голубая звезда Хербига (B9Vne)",
+          mass: "2.4 Солнца",
+          temp: "10 500 K",
+          dist: "~358 св. лет",
+          planets: new Array({
+            name: "HD 100546 b",
+            dist: 68,
+            r: 7,
+            spd: 0.004,
+            c1: "#d99b66",
+            c2: "#73421c",
+            type: "Формирующийся газовый гигант-рекордсмен",
+            mass: "~30-40 Юпитеров",
+            temp: "~932 K (газопылевая оболочка)",
+            realDist: "53 а.е. (год ≈ 250 лет)",
+          }),
+        },
+        {
+          name: "WASP-17",
+          pos: new Array(-4100, -1650, 3800),
+          r: 15,
+          glow: 8.5,
+          c1: "#fff6cc",
+          c2: "#ffd166",
+          type: "Жёлто-белый карлик (F4V)",
+          mass: "1.2–1.3 Солнца",
+          temp: "6 550 K",
+          dist: "~1 324 св. года",
+          planets: new Array({
+            name: "WASP-17 b (Ditsö̀)",
+            dist: 22,
+            r: 2.3,
+            spd: -0.045,
+            c1: "#e68a5c",
+            c2: "#803314",
+            type: "Раздутый горячий газовый гигант (ретроградный)",
+            mass: "1.45 Юпитера (448 Земных)",
+            temp: "1 698 K (плотность ниже пробки)",
+            realDist: "0.0515 а.е. (год = 3.74 дня)",
+          }),
+        },
+        {
+          name: "Альнитак (Пояс Ориона)",
+          pos: new Array(4800, -1100, -5200),
+          r: 220.8,
+          glow: 12,
+          c1: "#99ccff",
+          c2: "#1a66ff",
+          type: "Голубой сверхгигант (O9.7 Ib)",
+          mass: "~33 Солнца",
+          temp: "29 500 K",
+          dist: "~817–1 260 св. лет",
+        },
+        {
+          name: "Альнилам (Пояс Ориона)",
+          pos: new Array(5250, -1050, -5650),
+          r: 330.6,
+          glow: 13,
+          c1: "#b3dcff",
+          c2: "#3385ff",
+          type: "Голубой сверхгигант (B0 Ia)",
+          mass: "~28.4–40 Солнц",
+          temp: "25 000–27 500 K",
+          dist: "~1 250–2 000 св. лет",
+        },
+        {
+          name: "Минтака (Пояс Ориона)",
+          pos: new Array(5700, -1000, -6100),
+          r: 160.5,
+          glow: 11.5,
+          c1: "#99ccff",
+          c2: "#1a66ff",
+          type: "Голубой гигант / сверхгигант (O9.5 II)",
+          mass: "~18–24 Солнца",
+          temp: "31 400 K",
+          dist: "~1 240 св. лет",
+        },
+        {
+          name: "Антарес (Альфа Скорпиона)",
+          pos: new Array(-5600, -2900, -4900),
+          r: 6800,
+          glow: 6.5,
+          c1: "#ff5522",
+          c2: "#801500",
+          type: "Красный сверхгигант (M1.5 Iab)",
+          mass: "~13–15 Солнц",
+          temp: "3 660 K",
+          dist: "~550 св. лет",
+        },
+        {
+          name: "Альдебаран (Альфа Тельца)",
+          pos: new Array(1950, 720, -1680),
+          r: 450,
+          glow: 7.5,
+          c1: "#ff944d",
+          c2: "#b33c00",
+          type: "Оранжево-красный гигант (K5+ III)",
+          mass: "1.16 Солнца",
+          temp: "3 900 K",
+          dist: "66.6 св. года",
+        },
+        {
+          name: "Ро Кассиопеи (Rho Cassiopeiae)",
+          pos: new Array(-11500, 6200, -9800),
+          r: 6500,
+          glow: 8.5,
+          c1: "#fff2a6",
+          c2: "#f5b82e",
+          type: "Жёлтый гипергигант (G2Ia0e)",
+          mass: "~40 Солнц",
+          temp: "5 800–7 300 K",
+          dist: "~8 200 св. лет",
+        },
+        {
+          name: "R136a1 (Туманность Тарантул, БМО)",
+          pos: new Array(-28000, -21000, 24000),
+          r: 420,
+          glow: 15,
+          c1: "#2979ff",
+          c2: "#001f7a",
+          type: "Звезда Вольфа — Райе (самая массивная известная)",
+          mass: "~195–300 Солнц",
+          temp: "46 000 K",
+          dist: "~163 000 св. лет",
+        },
+        {
+          name: "Звезда Пистолет (Pistol Star)",
+          pos: new Array(14200, -4800, 12900),
+          r: 3400,
+          glow: 15,
+          c1: "#b3dcff",
+          c2: "#3388ff",
+          type: "Синий гипергигант / яркая голубая переменная (LBV)",
+          mass: "~100-175 Солнц",
+          temp: "11 800 K",
+          dist: "~25 000 св. лет",
+        },
+        {
+          name: "Мотра (Mothra / LS1)",
+          pos: new Array(-62000, 18000, -55000),
+          r: 12000,
+          glow: 14,
+          c1: "#5ce1ff",
+          c2: "#0077cc",
+          type: "Голубой сверхгигант / гипергигант (ранняя Вселенная)",
+          mass: "> 180-220 Солнц",
+          temp: "14 000 K",
+          dist: "~10.4 млрд св. лет",
+        },
+        {
+          name: "Арктур (Arcturus)",
+          pos: new Array(-1850, 950, 1600),
+          r: 250.4,
+          glow: 5.5,
+          c1: "#ffaa55",
+          c2: "#d95b16",
+          type: "Оранжевый гигант (K1.5 III)",
+          mass: "1.08 Солнца",
+          temp: "4 286 K",
+          dist: "36.7 св. лет",
+        },
+        {
+          name: "Cygnus X-1",
+          pos: [6000, -800, 4000],
+          r: 120,
+          c1: "#66b3ff",
+          c2: "#0044cc",
+          isBH: true,
+          type: "Чёрная дыра + Гигант",
+          mass: "21.2 + 40.6 Солнц",
+          temp: "31 000 K",
+          dist: "7200 св. лет",
+        },
+        {
+          name: "Gaia BH1",
+          pos: new Array(3200, -1100, 2900),
+          r: 2,
+          isDormantBH: true,
+          c1: "#111111",
+          c2: "#000000",
+          type: "Спящая чёрная дыра звёздной массы",
+          mass: "~9.6 Солнц",
+          temp: "~0 K (нет аккреционного диска)",
+          dist: "~1 560 св. лет",
+          planets: new Array({
+            name: "Gaia BH1 B (компаньон)",
+            dist: 48,
+            r: 10,
+            spd: 0.011,
+            isStar: true,
+            c1: "#fff2a6",
+            c2: "#f5b82e",
+            type: "Жёлтый карлик G-типа (орбита 185.4 дня)",
+            mass: "0.93 Солнца",
+            temp: "5 850 K",
+            realDist: "1.40 а.е. от чёрной дыры (эксцентриситет 0.43)",
+          }),
+        },
+        {
+          name: "V404 Лебедя (V404 Cygni — микроквазар)",
+          pos: new Array(-6400, 3100, -5900),
+          r: 2.5,
+          isV404: true,
+          c1: "#a855f7",
+          c2: "#000000",
+          type: "Чёрная дыра / микроквазар в тройной системе",
+          mass: "~9 Солнц (ЧД) + 2 звезды-компаньона",
+          temp: "> 1 000 000 K (рентгеновский диск)",
+          dist: "~7 800 св. лет",
+          planets: new Array(
+            {
+              name: "V404 Лебедя B (звезда-донор)",
+              dist: 90,
+              r: 60,
+              glow: 6.5,
+              isStar: true,
+              spd: 0.036,
+              c1: "#ff9e44",
+              c2: "#b34700",
+              type: "Оранжевая звезда-донор (K0 IV)",
+              mass: "0.70 Солнца",
+              temp: "4 800 K",
+              realDist: "0.068 а.е. (оборот = 6.47 дня)",
+            },
+            {
+              name: "V404 Лебедя C (внешний компаньон)",
+              dist: 445,
+              r: 30.2,
+              glow: 8.5,
+              isStar: true,
+              spd: 0.0012,
+              c1: "#fff4bd",
+              c2: "#e6b800",
+              type: "Жёлто-белая звезда (F/G-типа)",
+              mass: "1.20 Солнца",
+              temp: "6 123 K",
+              realDist: "> 3 500 а.е. (оборот ~70 000 лет)",
+            },
+          ),
+        },
+        {
+          name: "LGGS J004539.99+415404.1",
+          pos: new Array(-35000, 6500, -31000),
+          r: 25000,
+          glow: 7,
+          c1: "#ff4411",
+          c2: "#660000",
+          type: "Красный сверхгигант (Андромеда, M31)",
+          mass: "~45–80 Солнц",
+          temp: "< 3 500 K",
+          dist: "~2.5 млн св. лет",
+        },
+        {
+          name: "TRAPPIST-1",
+          pos: new Array(-2100, 1200, 2600),
+          r: 1.2,
+          glow: 3.95,
+          c1: "#ff5533",
+          c2: "#6e1105",
+          type: "Ультрахолодный красный карлик (M8V)",
+          mass: "0.09 Солнца",
+          temp: "2 566 K",
+          dist: "40.7 св. лет",
+          planets: new Array(
+            {
+              name: "TRAPPIST-1 b",
+              dist: 3.5,
+              r: 0.42,
+              spd: 0.048,
+              c1: "#b87a56",
+              c2: "#5c331c",
+              type: "Каменистая экзопланета",
+              mass: "1.37 Земных",
+              temp: "400 K",
+              realDist: "1.7 млн км (год = 1.51 дня)",
+            },
+            {
+              name: "TRAPPIST-1 c",
+              dist: 5.0,
+              r: 0.4,
+              spd: 0.03,
+              c1: "#c99e78",
+              c2: "#6e4e32",
+              type: "Каменистая экзопланета",
+              mass: "1.31 Земных",
+              temp: "342 K",
+              realDist: "2.4 млн км (год = 2.42 дня)",
+            },
+            {
+              name: "TRAPPIST-1 d",
+              dist: 6.8,
+              r: 0.3,
+              spd: 0.018,
+              c1: "#8da69e",
+              c2: "#3b524b",
+              type: "Субземля (внутренний край зоны обитаемости)",
+              mass: "0.39 Земных",
+              temp: "288 K",
+              realDist: "3.3 млн км (год = 4.05 дня)",
+            },
+            {
+              name: "TRAPPIST-1 e",
+              dist: 8.8,
+              r: 0.35,
+              spd: 0.012,
+              c1: "#3b7ea1",
+              c2: "#2a6b48",
+              type: "Землеподобная (зона обитаемости)",
+              mass: "0.69 Земных",
+              temp: "251 K",
+              realDist: "4.4 млн км (год = 6.10 дня)",
+            },
+            {
+              name: "TRAPPIST-1 f",
+              dist: 11.2,
+              r: 0.38,
+              spd: 0.008,
+              c1: "#588bae",
+              c2: "#d9e8f5",
+              type: "Ледяно-океаническая (зона обитаемости)",
+              mass: "1.04 Земных",
+              temp: "219 K",
+              realDist: "5.8 млн км (год = 9.21 дня)",
+            },
+            {
+              name: "TRAPPIST-1 g",
+              dist: 13.8,
+              r: 0.43,
+              spd: 0.006,
+              c1: "#7094a8",
+              c2: "#b8d0de",
+              type: "Суперземля (внешний край зоны обитаемости)",
+              mass: "1.32 Земных",
+              temp: "199 K",
+              realDist: "7.0 млн км (год = 12.35 дня)",
+            },
+            {
+              name: "TRAPPIST-1 h",
+              dist: 17.0,
+              r: 0.28,
+              spd: 0.004,
+              c1: "#9fb5c4",
+              c2: "#4f6473",
+              type: "Ледяная субземля",
+              mass: "0.33 Земных",
+              temp: "173 K",
+              realDist: "9.3 млн км (год = 18.77 дня)",
+            },
+          ),
+        },
+        {
+          name: "55 Рака A (Коперник)",
+          pos: new Array(2400, 750, -1900),
+          r: 9.5,
+          glow: 5,
+          c1: "#ffcf70",
+          c2: "#e07a16",
+          type: "Жёлто-оранжевый карлик (K0V / G8V)",
+          mass: "0.91 Солнца",
+          temp: "5 250 K",
+          dist: "41 св. год",
+          planets: new Array(
+            {
+              name: "55 Рака e (Янссен)",
+              dist: 15,
+              r: 0.75,
+              spd: 0.045,
+              c1: "#ff4500",
+              c2: "#3b0a00",
+              type: "Лавовая суперземля",
+              mass: "8.0 Земных",
+              temp: "2 573 K",
+              realDist: "2.3 млн км (год = 17.7 часа)",
+            },
+            {
+              name: "55 Рака b (Галилео)",
+              dist: 24,
+              r: 2.1,
+              spd: 0.022,
+              c1: "#c9966b",
+              c2: "#7a4928",
+              type: "Горячий газовый гигант",
+              mass: "255 Земных (0.8 Юпитера)",
+              temp: "700 K",
+              realDist: "17.2 млн км (год = 14.7 дня)",
+            },
+            {
+              name: "55 Рака c (Браге)",
+              dist: 34,
+              r: 1.7,
+              spd: 0.014,
+              c1: "#7fa8c9",
+              c2: "#3b5e7a",
+              type: "Газовый гигант",
+              mass: "51.2 Земных",
+              temp: "480 K",
+              realDist: "36 млн км (год = 44.4 дня)",
+            },
+            {
+              name: "55 Рака f (Хэрриот)",
+              dist: 48,
+              r: 1.65,
+              spd: 0.008,
+              c1: "#5899a8",
+              c2: "#26525e",
+              type: "Газовый гигант (зона обитаемости)",
+              mass: "48 Земных",
+              temp: "270 K",
+              realDist: "117 млн км (год = 260 дней)",
+            },
+            {
+              name: "55 Рака d (Липпергей)",
+              dist: 76,
+              r: 2.6,
+              spd: 0.003,
+              c1: "#d6c39c",
+              c2: "#8c7448",
+              type: "Сверхъюпитер (газовый гигант)",
+              mass: "992 Земных (3.1 Юпитера)",
+              temp: "125 K",
+              realDist: "815 млн км (год = 15.2 года)",
+            },
+          ),
+        },
+        {
+          name: "55 Рака B",
+          pos: new Array(2420, 760, -1880),
+          r: 3,
+          glow: 4,
+          c1: "#ff6644",
+          c2: "#7a1608",
+          type: "Красный карлик (компаньон 55 Рака A)",
+          mass: "0.26–0.29 Солнца",
+          temp: "3 187 K",
+          dist: "41 св. год",
+          planets: new Array(
+            {
+              name: "55 Рака B b",
+              dist: 6.5,
+              r: 0.8,
+              spd: 0.032,
+              c1: "#c96e4b",
+              c2: "#5c2614",
+              type: "Каменистая суперземля",
+              mass: "~3.5 Земных",
+              temp: "350 K",
+              realDist: "6.6 млн км от 55 Рака B (год = 6.8 дня)",
+            },
+            {
+              name: "55 Рака B c",
+              dist: 12,
+              r: 0.8,
+              spd: 0.014,
+              c1: "#4d88a8",
+              c2: "#1f475e",
+              type: "Суперземля (зона обитаемости)",
+              mass: "~5.3 Земных",
+              temp: "210 K",
+              realDist: "19 млн км от 55 Рака B (год = 33.75 дня)",
+            },
+          ),
+        },
+        {
+          name: "Годзилла (Godzilla)",
+          pos: new Array(325000, 14000, 58000),
+          r: 23650,
+          glow: 20,
+          ring: true,
+          ringColor: 0x3399ff,
+          c1: "#3388ff",
+          c2: "#002299",
+          type: "Синий гипергигант (LBV)",
+          mass: " 150-380 Солнц",
+          temp: "15 000–30 000 K",
+          dist: "~10.9 млрд св. лет",
+        },
+        {
+          name: "WOH G64 (Большое Магелланово Облако)",
+          pos: new Array(-18500, -14000, 16000),
+          r: 17500,
+          glow: 5.5,
+          ring: true,
+          c1: "#ff4818",
+          c2: "#6b0d00",
+          type: "Красный гипергигант (БМО)",
+          mass: "25-30 Солнц",
+          temp: "~3 200–3 400 K",
+          dist: "~163 000 св. лет",
+        },
+        {
+          name: "HR 8799",
+          pos: new Array(-4200, -1800, -3500),
+          r: 14,
+          glow: 5.45,
+          c1: "#fff8d6",
+          c2: "#ffe082",
+          type: "Молодая звезда главной последовательности (A5V / F0V)",
+          mass: "1.47 Солнца",
+          temp: "7 339 K",
+          dist: "133.3 св. года",
+          planets: new Array(
+            {
+              name: "HR 8799 e",
+              dist: 65,
+              r: 2.5,
+              spd: 0.016,
+              c1: "#ff6b35",
+              c2: "#8f1d00",
+              type: "Молодой горячий суперъюпитер (газовый гигант)",
+              mass: "~9.6 Юпитеров",
+              temp: "1 150 K",
+              realDist: "16.4 а.е. (год = 49 лет)",
+            },
+            {
+              name: "HR 8799 d",
+              dist: 100,
+              r: 2.6,
+              spd: 0.008,
+              c1: "#e6a15c",
+              c2: "#7a4414",
+              type: "Суперъюпитер (газовый гигант)",
+              mass: "~8.3 Юпитеров",
+              temp: "1 180 K",
+              realDist: "27 а.е. (год = 112 лет)",
+            },
+            {
+              name: "HR 8799 c",
+              dist: 145,
+              r: 2.6,
+              spd: 0.004,
+              c1: "#6ba392",
+              c2: "#264d42",
+              type: "Суперъюпитер (газовый гигант)",
+              mass: "~8.3 Юпитеров",
+              temp: "1 090 K",
+              realDist: "42.9 а.е. (год = 225 лет)",
+            },
+            {
+              name: "HR 8799 b",
+              dist: 210,
+              r: 2.5,
+              spd: 0.002,
+              c1: "#5878a8",
+              c2: "#1e3252",
+              type: "Суперъюпитер (газовый гигант)",
+              mass: "~7.0 Юпитеров",
+              temp: "870 K",
+              realDist: "68 а.е. (год = 450 лет)",
+            },
+          ),
+        },
+        {
+          name: "MoM-BH*-1 (Квазизвезда)",
+          pos: new Array(780000, -32000, -72000),
+          r: 71800,
+          glow: 18,
+          isQuasiStar: true,
+          c1: "#ff3b1f",
+          c2: "#7a0900",
+          type: "Квазизвезда (чёрная дыра внутри газовой оболочки)",
+          mass: "до 10 000 000 Солнц",
+          temp: "~4 000–5 000 K (диаметр ~10 млрд км)",
+          dist: "~13.14 млрд св. лет",
+        },
+        {
+          name: "UNCOVER-45924 (Квазизвезда JWST)",
+          pos: new Array(-960000, -44000, -88000),
+          r: 62000,
+          glow: 17,
+          isQuasiStar: true,
+          c1: "#ff3d1f",
+          c2: "#7d0a00",
+          type: "Квазизвезда / Little Red Dot (Abell 2744)",
+          mass: "~5-8 млн Солнц (ядро) + кокон",
+          temp: "~4 400 K (плотная водородная оболочка)",
+          dist: "~12.6 млрд св. лет (z = 4.46)",
+        },
+        {
+          name: "A2744-QSO1 (Ранняя квазизвезда)",
+          pos: new Array(300000, -48000, 93000),
+          r: 143600,
+          glow: 19,
+          isQuasiStar: true,
+          c1: "#ff2a14",
+          c2: "#660600",
+          type: "Квазизвезда / первичный зародыш ЧД (z = 7.04)",
+          mass: "~10–40 млн Солнц (ядро) + гигантский кокон",
+          temp: "~3 800 K (эпоха 750 млн лет после БВ)",
+          dist: "~13.0 млрд св. лет",
+        },
+        {
+          name: "GLIMPSE-17775 (Звезда — чёрная дыра)",
+          pos: new Array(-840000, 36000, 79000),
+          r: 58000,
+          glow: 16,
+          isQuasiStar: true,
+          c1: "#ff4d29",
+          c2: "#8a1100",
+          type: "Квазизвезда / Little Red Dot (Abell S1063)",
+          mass: "~5 000 000 Солнц (ядро) + оболочка",
+          temp: "~4 500 K (кокон размером с Солнечную систему)",
+          dist: "~12 млрд св. лет (z = 3.5)",
+        },
+        {
+          name: "The Cliff (Квазизвезда JWST)",
+          pos: new Array(910000, 41000, -86000),
+          r: 28000,
+          glow: 15,
+          isQuasiStar: true,
+          c1: "#ff331a",
+          c2: "#6e0800",
+          type: "Квазизвезда / Little Red Dot (RUBIES-UDS-154183)",
+          mass: "~100 000-150 000 Солнц",
+          temp: "~4 200 K (компактный водородный кокон)",
+          dist: "~11.9 млрд св. лет (z = 3.55)",
+        },
+        {
+          name: "PSO J318.5-22 (Планета-сирота)",
+          pos: new Array(1350, -820, 1180),
+          r: 3,
+          glow: 1.8,
+          c1: "#9b59b6",
+          c2: "#3b1452",
+          type: "Газовый гигант",
+          mass: "~8.3 Юпитеров",
+          temp: "~1 130–1 210 K",
+          dist: "~72 св. года",
+        },
+        {
+          name: "OTS 44 (Планета-сирота с диском)",
+          pos: new Array(-2650, -1950, -2300),
+          r: 3.4,
+          glow: 2.0,
+          ring: true,
+          ringColor: 0x996644,
+          c1: "#c95b36",
+          c2: "#4d180a",
+          type: "Газовый гигант",
+          mass: "~11.5 Юпитеров",
+          temp: "~1 700 K (окружена пылевым диском)",
+          dist: "~550–626 св. лет",
+        },
+        {
+          name: "SIMP J013656.5+093347 (Планета-сирота)",
+          pos: new Array(-780, 640, 890),
+          r: 2.3,
+          glow: 1.8,
+          c1: "#e04826",
+          c2: "#6e1405",
+          type: "Газовый гигант",
+          mass: "~13 Юпитеров",
+          temp: "~1 243 K",
+          dist: "19.95 св. года",
+        },
+        {
+          name: "WISE 0855-0714 (Ледяная планета-сирота)",
+          pos: new Array(420, -360, -510),
+          r: 2.2,
+          glow: 1.5,
+          c1: "#3b6e8c",
+          c2: "#162c3b",
+          type: "Газовый гигант",
+          mass: "~3–10 Юпитеров",
+          temp: "~275 K (около 0 °C, водяные облака)",
+          dist: "7.41 св. года",
+        },
+        {
+          name: "TON 618 (Сверхмассивный квазар)",
+          pos: new Array(5200000, 2400000, -5200000),
+          r: 2500000,
+          isTON618: true,
+          c1: "#38bdf8",
+          c2: "#000000",
+          type: "Сверхмассивная чёрная дыра / гиперъяркий квазар",
+          mass: "~40–66 млрд Солнц",
+          temp: "> 100 000 K (горизонт событий ~250 000 R☉)",
+          dist: "~10.4–18.2 млрд св. лет",
+        },
+        {
+          name: "Phoenix A* (Центр скопления Феникса)",
+          pos: new Array(-6500000, -3200000, 6500000),
+          r: 4200000,
+          isPhoenixA: true,
+          c1: "#fb923c",
+          c2: "#000000",
+          type: "Сверхмассивная чёрная дыра (рекордсмен по массе)",
+          mass: "~100 млрд Солнц",
+          temp: "> 100 000 K (горизонт событий ~420 000 R☉)",
+          dist: "~5.8–8.57 млрд св. лет",
+        },
+      ];
+
+      const meshes = [];
+      objects.forEach((obj) => {
+        const group = new THREE.Group();
+        obj.pos = obj.pos.map((v) => v * 35);
+        group.position.set(...obj.pos);
+
+        if (obj.isV404) {
+          const bh = new THREE.Mesh(
+            new THREE.SphereGeometry(obj.r * 0.45, 32, 32),
+            new THREE.MeshBasicMaterial({ color: 0x000000 }),
+          );
+          group.add(bh);
+          group.add(makeGravityLens(obj.r * 1.4));
+
+          const microTilt = new THREE.Group();
+          microTilt.rotation.x = Math.PI / 2.4;
+          microTilt.rotation.z = 0.35;
+          group.add(microTilt);
+
+          const disk = new THREE.Mesh(
+            new THREE.RingGeometry(obj.r * 1.2, obj.r * 2.5, 96),
+            new THREE.MeshBasicMaterial({
+              color: 0xa855f7,
+              side: THREE.DoubleSide,
+              transparent: true,
+              opacity: 0.85,
+            }),
+          );
+          microTilt.add(disk);
+          obj.diskMesh = disk;
+
+          const jetGeo = new THREE.ConeGeometry(
+            obj.r * 0.16,
+            obj.r * 3.2,
+            24,
+            1,
+            true,
+          );
+          const jetMat = new THREE.MeshBasicMaterial({
+            color: 0xd8b4fe,
+            transparent: true,
+            opacity: 0.48,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          });
+          const jetTop = new THREE.Mesh(jetGeo, jetMat);
+          jetTop.position.z = obj.r * 1.7;
+          jetTop.rotation.x = -Math.PI / 2;
+          microTilt.add(jetTop);
+
+          const jetBottom = new THREE.Mesh(jetGeo, jetMat);
+          jetBottom.position.z = -obj.r * 1.7;
+          jetBottom.rotation.x = Math.PI / 2;
+          microTilt.add(jetBottom);
+        } else if (obj.isPhoenixA) {
+          const bh = new THREE.Mesh(
+            new THREE.SphereGeometry(obj.r * 0.85, 64, 64),
+            new THREE.MeshBasicMaterial({ color: 0x000000 }),
+          );
+          group.add(bh);
+          group.add(makeGravityLens(obj.r * 2.5));
+
+          const quasarTilt = new THREE.Group();
+          quasarTilt.rotation.x = Math.PI / 2.25;
+          quasarTilt.rotation.z = -0.3;
+          group.add(quasarTilt);
+
+          const innerDisk = new THREE.Mesh(
+            new THREE.RingGeometry(obj.r * 0.98, obj.r * 1.75, 128),
+            new THREE.MeshBasicMaterial({
+              color: 0xfef08a,
+              side: THREE.DoubleSide,
+              transparent: true,
+              opacity: 0.95,
+            }),
+          );
+          quasarTilt.add(innerDisk);
+
+          const disk = new THREE.Mesh(
+            new THREE.RingGeometry(obj.r * 1.75, obj.r * 3.6, 128),
+            new THREE.MeshBasicMaterial({
+              color: 0xf97316,
+              side: THREE.DoubleSide,
+              transparent: true,
+              opacity: 0.8,
+            }),
+          );
+          quasarTilt.add(disk);
+          obj.diskMesh = disk;
+
+          const outerDisk = new THREE.Mesh(
+            new THREE.RingGeometry(obj.r * 3.6, obj.r * 4.8, 128),
+            new THREE.MeshBasicMaterial({
+              color: 0x9a3412,
+              side: THREE.DoubleSide,
+              transparent: true,
+              opacity: 0.38,
+            }),
+          );
+          quasarTilt.add(outerDisk);
+
+          const jetGeo = new THREE.ConeGeometry(
+            obj.r * 0.35,
+            obj.r * 6.5,
+            32,
+            1,
+            true,
+          );
+          const jetMat = new THREE.MeshBasicMaterial({
+            color: 0xfdba74,
+            transparent: true,
+            opacity: 0.42,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          });
+          const jetTop = new THREE.Mesh(jetGeo, jetMat);
+          jetTop.position.z = obj.r * 3.4;
+          jetTop.rotation.x = -Math.PI / 2;
+          quasarTilt.add(jetTop);
+
+          const jetBottom = new THREE.Mesh(jetGeo, jetMat);
+          jetBottom.position.z = -obj.r * 3.4;
+          jetBottom.rotation.x = Math.PI / 2;
+          quasarTilt.add(jetBottom);
+        } else if (obj.isTON618) {
+          // 1. Горизонт событий
+          const bh = new THREE.Mesh(
+            new THREE.SphereGeometry(obj.r * 0.85, 64, 64),
+            new THREE.MeshBasicMaterial({ color: 0x000000 }),
+          );
+          group.add(bh);
+          group.add(makeGravityLens(obj.r * 2.5));
+
+          // 2. Общий наклонённый контейнер для диска и джетов
+          const quasarTilt = new THREE.Group();
+          quasarTilt.rotation.x = Math.PI / 2.35;
+          quasarTilt.rotation.z = 0.25;
+          group.add(quasarTilt);
+
+          // 3. Раскалённое внутреннее кольцо (бело-голубая плазма)
+          const innerDisk = new THREE.Mesh(
+            new THREE.RingGeometry(obj.r * 0.98, obj.r * 1.75, 128),
+            new THREE.MeshBasicMaterial({
+              color: 0xe0f2fe,
+              side: THREE.DoubleSide,
+              transparent: true,
+              opacity: 0.95,
+            }),
+          );
+          quasarTilt.add(innerDisk);
+
+          // 4. Основной гигантский аккреционный диск
+          const disk = new THREE.Mesh(
+            new THREE.RingGeometry(obj.r * 1.75, obj.r * 3.6, 128),
+            new THREE.MeshBasicMaterial({
+              color: 0x38bdf8,
+              side: THREE.DoubleSide,
+              transparent: true,
+              opacity: 0.78,
+            }),
+          );
+          quasarTilt.add(disk);
+          obj.diskMesh = disk;
+
+          // 5. Внешний разрежённый пылевой диск
+          const outerDisk = new THREE.Mesh(
+            new THREE.RingGeometry(obj.r * 3.6, obj.r * 4.8, 128),
+            new THREE.MeshBasicMaterial({
+              color: 0x0284c7,
+              side: THREE.DoubleSide,
+              transparent: true,
+              opacity: 0.35,
+            }),
+          );
+          quasarTilt.add(outerDisk);
+
+          // 6. Два релятивистских джета из полюсов чёрной дыры
+          const jetGeo = new THREE.ConeGeometry(
+            obj.r * 0.35,
+            obj.r * 6.5,
+            32,
+            1,
+            true,
+          );
+          const jetMat = new THREE.MeshBasicMaterial({
+            color: 0x7dd3fc,
+            transparent: true,
+            opacity: 0.42,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          });
+          const jetTop = new THREE.Mesh(jetGeo, jetMat);
+          jetTop.position.z = obj.r * 3.4;
+          jetTop.rotation.x = -Math.PI / 2;
+          quasarTilt.add(jetTop);
+
+          const jetBottom = new THREE.Mesh(jetGeo, jetMat);
+          jetBottom.position.z = -obj.r * 3.4;
+          jetBottom.rotation.x = Math.PI / 2;
+          quasarTilt.add(jetBottom);
+        } else if (obj.isQuasiStar) {
+          const coreBH = new THREE.Mesh(
+            new THREE.SphereGeometry(obj.r * 0.22, 32, 32),
+            new THREE.MeshBasicMaterial({ color: 0x000000 }),
+          );
+          group.add(coreBH);
+
+          const envelope = new THREE.Mesh(
+            new THREE.SphereGeometry(obj.r, 48, 48),
+            new THREE.MeshBasicMaterial({
+              map: makePlanetTex(obj.c1, obj.c2, false),
+              transparent: true,
+              opacity: 0.72,
+            }),
+          );
+          group.add(envelope);
+          group.add(makeGlow(obj.c1, obj.r * obj.glow));
+        } else if (obj.isDormantBH) {
+          const bh = new THREE.Mesh(
+            new THREE.SphereGeometry(obj.r * 0.45, 32, 32),
+            new THREE.MeshBasicMaterial({ color: 0x000000 }),
+          );
+          group.add(bh);
+          group.add(makeGravityLens(obj.r * 1.45));
+        } else if (obj.isM31) {
+          const bh = new THREE.Mesh(
+            new THREE.SphereGeometry(obj.r * 0.36, 32, 32),
+            new THREE.MeshBasicMaterial({ color: 0x000000 }),
+          );
+          group.add(bh);
+          group.add(makeGravityLens(obj.r * 1.25));
+
+          const disk = new THREE.Mesh(
+            new THREE.RingGeometry(obj.r * 0.44, obj.r * 1.55, 64),
+            new THREE.MeshBasicMaterial({
+              color: 0x9333ea,
+              side: THREE.DoubleSide,
+              transparent: true,
+              opacity: 0.82,
+            }),
+          );
+          disk.rotation.x = Math.PI / 2.4;
+          group.add(disk);
+          obj.diskMesh = disk;
+        } else if (obj.isSgrA) {
+          const bh = new THREE.Mesh(
+            new THREE.SphereGeometry(obj.r * 0.35, 32, 32),
+            new THREE.MeshBasicMaterial({ color: 0x000000 }),
+          );
+          group.add(bh);
+          group.add(makeGravityLens(obj.r * 1.25));
+
+          const disk = new THREE.Mesh(
+            new THREE.RingGeometry(obj.r * 0.42, obj.r * 1.45, 64),
+            new THREE.MeshBasicMaterial({
+              color: 0xff7711,
+              side: THREE.DoubleSide,
+              transparent: true,
+              opacity: 0.85,
+            }),
+          );
+          disk.rotation.x = Math.PI / 2.25;
+          group.add(disk);
+          obj.diskMesh = disk;
+        } else if (obj.isBH) {
+          // Вытянутый приливными силами голубой сверхгигант
+          const star = new THREE.Mesh(
+            new THREE.SphereGeometry(obj.r * 0.7, 32, 32),
+            new THREE.MeshBasicMaterial({ map: make3DTex(obj.c1, obj.c2) }),
+          );
+          star.scale.set(1.35, 0.9, 0.9);
+          star.position.x = -obj.r * 0.85;
+          group.add(star);
+          const sg = makeGlow(obj.c1, obj.r * 2.6);
+          sg.position.x = -obj.r * 0.85;
+          group.add(sg);
+
+          // 3D Поток поглощаемой плазмы от звезды к чёрной дыре
+          const streamGeo = new THREE.ConeGeometry(
+            obj.r * 0.35,
+            obj.r * 1.4,
+            32,
+            1,
+            true,
+          );
+          streamGeo.rotateZ(-Math.PI / 2);
+          const streamMat = new THREE.MeshBasicMaterial({
+            color: 0x55ccff,
+            transparent: true,
+            opacity: 0.45,
+            side: THREE.DoubleSide,
+          });
+          const stream = new THREE.Mesh(streamGeo, streamMat);
+          stream.position.x = obj.r * 0.1;
+          group.add(stream);
+
+          // Чёрная дыра
+          const bh = new THREE.Mesh(
+            new THREE.SphereGeometry(obj.r * 0.25, 32, 32),
+            new THREE.MeshBasicMaterial({ color: 0x000000 }),
+          );
+          bh.position.x = obj.r * 0.85;
+          group.add(bh);
+          const cygLens = makeGravityLens(obj.r * 0.65);
+          cygLens.position.x = obj.r * 0.85;
+          group.add(cygLens);
+
+          // 3D Аккреционный диск
+          const disk = new THREE.Mesh(
+            new THREE.RingGeometry(obj.r * 0.3, obj.r * 0.95, 64),
+            new THREE.MeshBasicMaterial({
+              color: 0x33bbff,
+              side: THREE.DoubleSide,
+              transparent: true,
+              opacity: 0.8,
+            }),
+          );
+          disk.position.x = obj.r * 0.85;
+          disk.rotation.x = Math.PI / 2.3;
+          group.add(disk);
+          obj.rotMesh = star;
+          obj.diskMesh = disk;
+        } else {
+          const mesh = new THREE.Mesh(
+            new THREE.SphereGeometry(obj.r, 32, 32),
+            new THREE.MeshBasicMaterial({
+              map:
+                obj.type === "Газовый гигант"
+                  ? makePlanetTex(obj.c1, obj.c2, true)
+                  : make3DTex(obj.c1, obj.c2),
+            }),
+          );
+          group.add(mesh);
+          obj.rotMesh = mesh;
+          group.add(makeGlow(obj.c1, obj.r * (obj.glow || 7.5)));
+          if (obj.ring) {
+            const dustRing = new THREE.Mesh(
+              new THREE.RingGeometry(obj.r * 1.45, obj.r * 2.5, 64),
+              new THREE.MeshBasicMaterial({
+                color: obj.ringColor || 0xff6b35,
+                side: THREE.DoubleSide,
+                transparent: true,
+                opacity: 0.35,
+              }),
+            );
+            dustRing.rotation.x = Math.PI / 2.6;
+            group.add(dustRing);
+          }
+        }
+        if (obj.planets) {
+          obj.planets.forEach((p) => {
+            const pPivot = new THREE.Group();
+            pPivot.rotation.y = Math.random() * Math.PI * 2;
+            const pMesh = new THREE.Mesh(
+              new THREE.SphereGeometry(p.r, 24, 24),
+              new THREE.MeshBasicMaterial({
+                map: makePlanetTex(p.c1, p.c2, p.type.includes("гигант")),
+              }),
+            );
+            pMesh.position.x = p.dist;
+            pPivot.add(pMesh);
+            if (
+              p.isStar ||
+              (p.type &&
+                (p.type.toLowerCase().includes("звезд") ||
+                  p.type.toLowerCase().includes("субгигант") ||
+                  p.type.toLowerCase().includes("карлик")))
+            ) {
+              pMesh.add(makeGlow(p.c1, p.r * (p.glow || 8.5)));
+            }
+            if (p.ring) {
+              const rMesh = new THREE.Mesh(
+                new THREE.RingGeometry(p.r * 1.4, p.r * 2.4, 32),
+                new THREE.MeshBasicMaterial({
+                  color: p.ringColor || 0xdcc59e,
+                  side: THREE.DoubleSide,
+                  transparent: true,
+                  opacity: 0.75,
+                }),
+              );
+              rMesh.position.x = p.dist;
+              rMesh.rotation.x = Math.PI / 2.3;
+              pPivot.add(rMesh);
+            }
+            if (obj.isV404 && p.name.includes("B")) {
+              const streamCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(p.dist - p.r * 0.6, 0, 0),
+                new THREE.Vector3(p.dist * 0.65, 2.5, p.dist * 0.22),
+                new THREE.Vector3(p.dist * 0.3, 1.2, p.dist * 0.28),
+                new THREE.Vector3(obj.r * 1.4, 0, 0),
+              ]);
+              const streamGeo = new THREE.TubeGeometry(
+                streamCurve,
+                48,
+                2.2,
+                12,
+                false,
+              );
+              const streamMat = new THREE.MeshBasicMaterial({
+                color: 0xff8833,
+                transparent: true,
+                opacity: 0.78,
+                depthWrite: false,
+              });
+              const streamMesh = new THREE.Mesh(streamGeo, streamMat);
+              pPivot.add(streamMesh);
+            }
+            const orb = new THREE.Mesh(
+              new THREE.RingGeometry(p.dist - 0.1, p.dist + 0.1, 64),
+              new THREE.MeshBasicMaterial({
+                color: 0xffffff,
+                side: THREE.DoubleSide,
+                transparent: true,
+                opacity: 0.15,
+              }),
+            );
+            orb.rotation.x = Math.PI / 2;
+            group.add(orb);
+            group.add(pPivot);
+            p.pivot = pPivot;
+            p.mesh = pMesh;
+            p.parentPos = obj.pos;
+          });
+        }
+        scene.add(group);
+        meshes.push({ obj, group });
+      });
+
+      // Поиск и 3D-перелёт
+      let flyTarget = null;
+      const sIn = document.getElementById("sIn"),
+        sRes = document.getElementById("sRes");
+      function updateSearch(q) {
+        sRes.innerHTML = "";
+        const query = q.toLowerCase();
+        const list = new Array();
+        objects.forEach((o) => {
+          list.push(o);
+          if (o.planets) {
+            o.planets.forEach((p) => list.push(p));
+          }
+        });
+        list
+          .filter((item) => item.name.toLowerCase().includes(query))
+          .forEach((item) => {
+            const d = document.createElement("div");
+            const label = item.realDist || item.dist;
+            d.innerText = item.name + " (" + label + ")";
+            d.onclick = () => {
+              flyTarget = item;
+              sRes.innerHTML = "";
+              sIn.value = item.name;
+              document.getElementById("cName").innerText = item.name;
+              document.getElementById("cType").innerText = item.type;
+              document.getElementById("cMass").innerText = item.mass;
+              document.getElementById("cTemp").innerText = item.temp;
+              document.getElementById("cDist").innerText = label;
+              document.getElementById("card").style.display = "block";
+            };
+            sRes.appendChild(d);
+          });
+      }
+      sIn.oninput = () => updateSearch(sIn.value);
+      sIn.onfocus = () => updateSearch(sIn.value);
+
+      window.addEventListener("resize", () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      function animate() {
+        requestAnimationFrame(animate);
+        objects.forEach((o) => {
+          if (o.rotMesh) o.rotMesh.rotation.y += 0.005 * timeScale;
+        });
+        objects.forEach((o) => {
+          if (o.planets) {
+            o.planets.forEach((p) => {
+              if (p.pivot) p.pivot.rotation.y += p.spd * timeScale;
+              if (p.mesh) p.mesh.rotation.y += 0.02 * timeScale;
+            });
+          }
+        });
+        if (flyTarget) {
+          const tPos = new THREE.Vector3();
+          if (flyTarget.mesh) {
+            flyTarget.mesh.getWorldPosition(tPos);
+          } else {
+            tPos.set(...flyTarget.pos);
+          }
+          controls.target.lerp(tPos, 0.08);
+          const camGoal = tPos
+            .clone()
+            .add(new THREE.Vector3(0, flyTarget.r * 1.1, flyTarget.r * 4.2));
+          camera.position.lerp(camGoal, 0.08);
+          if (
+            !flyTarget.mesh &&
+            camera.position.distanceTo(camGoal) < flyTarget.r * 0.05
+          ) {
+            flyTarget = null;
+          }
+        }
+        controls.update();
+        scene.traverse((child) => {
+          if (child.userData && child.userData.isGravityLens) {
+            child.lookAt(camera.position);
+            child.visible = false;
+          }
+        });
+        renderer.setRenderTarget(lensTarget);
+        renderer.render(scene, camera);
+        renderer.setRenderTarget(null);
+        scene.traverse((child) => {
+          if (child.userData && child.userData.isGravityLens) {
+            child.visible = true;
+          }
+        });
+        renderer.render(scene, camera);
+      }
+      animate();
+    </script>
+  </body>
+</html>
